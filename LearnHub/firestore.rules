@@ -1,0 +1,46 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Change the email below to YOUR admin Google account (same as ADMIN_EMAIL in js/firebase-config.js)
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'your-email@gmail.com';
+    }
+
+    match /courses/{id} {
+      allow read: if resource.data.published == true || isAdmin();
+      allow write: if isAdmin();
+    }
+    match /sections/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /lessons/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /users/{uid} {
+      allow read: if request.auth != null && (request.auth.uid == uid || isAdmin());
+      allow create, update: if request.auth != null && (request.auth.uid == uid || isAdmin());
+      allow delete: if isAdmin();
+    }
+    match /enrollments/{eid} {
+      allow read: if request.auth != null && (resource.data.uid == request.auth.uid || isAdmin());
+      // Students can only enroll themselves. Free course -> active, paid course -> pending.
+      allow create: if request.auth != null
+        && eid == request.auth.uid + '_' + request.resource.data.courseId
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == (
+             get(/databases/$(database)/documents/courses/$(request.resource.data.courseId)).data.price == 0
+             ? 'active' : 'pending');
+      // Students can only change their own progress fields
+      allow update: if isAdmin() || (request.auth != null
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['completed', 'lastLesson', 'completedAt', 'updatedAt']));
+      allow delete: if isAdmin();
+    }
+  }
+}

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en" data-base="../">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Students – LearnHub Admin</title>
+<meta name="theme-color" content="#F26B1D">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="hdr"></div>
+<main id="app" class="wrap section"><div id="anav"></div><div class="toolbar"><h1 style="font-size:1.6rem;flex:1">Students</h1></div>
+<div class="toolbar"><input id="q" placeholder="Search name or email" style="max-width:320px" aria-label="Search students"></div>
+<div class="card scroll" id="tbl"><div class="empty">Loading…</div></div></main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../js/firebase-config.js"></script>
+<script src="../js/app.js"></script>
+<script>
+adminNav('students');
+
+let U = [], C = {}, E = [], L = [];
+initPage({ active: 'admin', auth: 'admin' }, async () => { await load(); $('#q').oninput = draw; });
+async function load() {
+  let cs; [U, cs, E, L] = await Promise.all(['users', 'courses', 'enrollments', 'lessons'].map(c => list(db.collection(c))));
+  C = Object.fromEntries(cs.map(c => [c.id, c])); draw();
+}
+function draw() {
+  const q = $('#q').value.toLowerCase();
+  const rows = U.filter(u => !q || ((u.name || '') + (u.email || '')).toLowerCase().includes(q));
+  $('#tbl').innerHTML = rows.length ? `<table class="tbl"><tr><th>Student</th><th>Enrollments and progress</th></tr>${rows.map(u => {
+    const es = E.filter(e => e.uid === u.id);
+    return `<tr><td><b>${esc(u.name || '—')}</b><br><span class="muted sm-t">${esc(u.email || '')}</span></td><td>${es.length ? es.map(e => {
+      const tot = L.filter(l => l.courseId === e.courseId).length, done = (e.completed || []).filter(x => L.some(l => l.id === x)).length, p = tot ? Math.round(done / tot * 100) : 0;
+      return `<div style="margin-bottom:8px"><b>${esc(C[e.courseId]?.title || 'Deleted course')}</b> <span class="tag ${e.status === 'active' ? 'ok' : 'wait'}">${e.status === 'active' ? 'Active · ' + p + '%' : 'Pending'}</span>
+      <div class="rowb" style="margin-top:4px">${e.status === 'active' ? `<button class="btn ghost sm" onclick="setS('${e.id}','pending')">Revoke</button>` : `<button class="btn green sm" onclick="setS('${e.id}','active')">Approve</button>`}<button class="btn red sm" onclick="rm('${e.id}')">Remove</button></div></div>`;
+    }).join('') : '<span class="muted sm-t">Not enrolled</span>'}</td></tr>`;
+  }).join('')}</table>` : '<div class="empty">No students found.</div>';
+}
+async function setS(id, status) { await db.collection('enrollments').doc(id).update({ status, updatedAt: TS() }); toast('Updated'); load(); }
+async function rm(id) { if (!confirm('Remove this enrollment and its progress?')) return; await db.collection('enrollments').doc(id).delete(); load(); }
+</script>
+</body>
+</html>

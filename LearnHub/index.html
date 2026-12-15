@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en" data-base="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LearnHub – Learn at your own pace</title>
+<meta name="theme-color" content="#F26B1D">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="hdr"></div>
+<main id="app">
+<section class="wrap hero">
+  <h1>Learn something new,<br>one lesson at a time.</h1>
+  <p>Watch video lessons, download notes, track your progress and earn a certificate when you finish.</p>
+  <form class="search" id="sf"><input id="q" placeholder="Search courses" aria-label="Search courses"><button class="btn sm">Search</button></form>
+</section>
+<section class="wrap section">
+  <div class="sec-head"><h2>Popular courses</h2><a href="courses.html" class="muted sm-t">See all</a></div>
+  <div class="grid" id="feat"><div class="empty">Loading…</div></div>
+</section>
+<section class="wrap section">
+  <h2 style="margin-bottom:14px">How it works</h2>
+  <div class="steps">
+    <div class="card"><h3>1. Pick a course</h3><p class="muted sm-t">Browse free and paid courses by topic.</p></div>
+    <div class="card"><h3>2. Watch and learn</h3><p class="muted sm-t">Lessons play in order, and you can resume where you stopped.</p></div>
+    <div class="card"><h3>3. Get certified</h3><p class="muted sm-t">Complete every lesson and download your certificate.</p></div>
+  </div>
+  <div class="cta"><h2>Ready to start?</h2><p>Create a free account in under a minute.</p><a class="btn" href="login.html">Sign up free</a></div>
+</section>
+</main><script>document.write(FOOT)</script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/app.js"></script>
+<script>
+
+$('#sf').onsubmit = e => { e.preventDefault(); location.href = 'courses.html?q=' + encodeURIComponent($('#q').value); };
+initPage({ active: 'home' }, async () => {
+  const cs = (await list(db.collection('courses').where('published', '==', true))).sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0)).slice(0, 6);
+  $('#feat').innerHTML = cs.length ? cs.map(c => courseCard(c)).join('') : '<div class="empty">Courses will appear here soon.</div>';
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en" data-base="../">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Courses – LearnHub Admin</title>
+<meta name="theme-color" content="#F26B1D">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="hdr"></div>
+<main id="app" class="wrap section"><div id="anav"></div><div class="toolbar"><h1 style="font-size:1.6rem;flex:1">Courses</h1><button class="btn" onclick="edit()">+ New course</button></div>
+<div class="card scroll" id="tbl"><div class="empty">Loading…</div></div></main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../js/firebase-config.js"></script>
+<script src="../js/app.js"></script>
+<script>
+adminNav('courses');
+
+let cs = [];
+initPage({ active: 'admin', auth: 'admin' }, load);
+async function load() {
+  cs = (await list(db.collection('courses'))).sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+  $('#tbl').innerHTML = cs.length ? `<table class="tbl"><tr><th>Course</th><th>Price</th><th>Status</th><th></th></tr>${cs.map(c => `<tr><td><b>${esc(c.title)}</b><br><span class="muted sm-t">${esc(c.category || '')}</span></td><td>${priceLabel(c)}</td>
+    <td><span class="tag ${c.published ? 'ok' : 'wait'}">${c.published ? 'Published' : 'Draft'}</span></td>
+    <td><div class="rowb"><button class="btn ghost sm" onclick="edit('${c.id}')">Edit</button><button class="btn ghost sm" onclick="toggle('${c.id}',${!c.published})">${c.published ? 'Unpublish' : 'Publish'}</button><button class="btn red sm" onclick="del('${c.id}')">Delete</button></div></td></tr>`).join('')}</table>` : '<div class="empty">No courses yet. Create your first one.</div>';
+}
+function edit(id) {
+  const c = cs.find(x => x.id === id) || { price: 0, published: false };
+  modal(`<h2>${id ? 'Edit course' : 'New course'}</h2><form onsubmit="save(event,'${id || ''}')">
+  <label>Title</label><input id="t" required value="${esc(c.title)}">
+  <label>Category</label><input id="cat" placeholder="e.g. Web development" value="${esc(c.category)}">
+  <label>Description</label><textarea id="d">${esc(c.description)}</textarea>
+  <label>Price (0 = free)</label><input id="p" type="number" min="0" step="1" value="${c.price || 0}">
+  <label>Thumbnail image URL (optional)</label><input id="th" type="url" value="${esc(c.thumbnail)}">
+  <label class="chk"><input type="checkbox" id="pub" ${c.published ? 'checked' : ''}> Publish now (visible to students)</label>
+  <div class="row"><button type="button" class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn">Save course</button></div></form>`);
+}
+async function save(e, id) {
+  e.preventDefault();
+  const data = { title: $('#t').value.trim(), category: $('#cat').value.trim(), description: $('#d').value.trim(), price: Math.max(0, +$('#p').value || 0), thumbnail: $('#th').value.trim(), published: $('#pub').checked, updatedAt: TS() };
+  if (id) await db.collection('courses').doc(id).update(data); else await db.collection('courses').add({ ...data, createdAt: TS() });
+  closeModal(); toast('Saved'); load();
+}
+async function toggle(id, v) { await db.collection('courses').doc(id).update({ published: v }); load(); }
+async function del(id) {
+  if (!confirm('Delete this course with all its sections, videos and enrollments? This cannot be undone.')) return;
+  for (const col of ['sections', 'lessons', 'enrollments']) { const r = await list(db.collection(col).where('courseId', '==', id)); await Promise.all(r.map(x => db.collection(col).doc(x.id).delete())); }
+  await db.collection('courses').doc(id).delete(); toast('Deleted'); load();
+}
+</script>
+</body>
+</html>

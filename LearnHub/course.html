@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en" data-base="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Course – LearnHub</title>
+<meta name="theme-color" content="#F26B1D">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="hdr"></div>
+<main id="app" class="wrap"><div class="empty">Loading…</div></main>
+<script>document.write(FOOT)</script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/app.js"></script>
+<script>
+
+const cid = new URLSearchParams(location.search).get('id');
+let user, course, secs = [], lessons = [], enr = null, cur = null;
+const eid = () => user.uid + '_' + cid;
+const isAdm = () => isAdminUser(user);
+const canWatch = l => isAdm() || (enr && enr.status === 'active') || (l && l.preview);
+const total = () => lessons.length;
+const doneCount = () => (enr?.completed || []).filter(id => lessons.some(l => l.id === id)).length;
+const pct = () => total() ? Math.round(doneCount() / total() * 100) : 0;
+
+initPage({ active: 'courses' }, async u => {
+  user = u;
+  if (!cid) return $('#app').innerHTML = '<div class="empty"><h2>Course not found</h2></div>';
+  const s = await db.collection('courses').doc(cid).get();
+  if (!s.exists || (!s.data().published && !isAdminUser(u))) return $('#app').innerHTML = '<div class="empty"><h2>Course not found</h2><a class="btn" href="courses.html">Browse courses</a></div>';
+  course = { id: s.id, ...s.data() }; document.title = course.title + ' – LearnHub';
+  secs = (await list(db.collection('sections').where('courseId', '==', cid))).sort(byOrder);
+  lessons = await list(db.collection('lessons').where('courseId', '==', cid));
+  const sidx = Object.fromEntries(secs.map((x, i) => [x.id, i]));
+  lessons.sort((a, b) => (sidx[a.sectionId] ?? 99) - (sidx[b.sectionId] ?? 99) || byOrder(a, b));
+  if (u) { const e = await db.collection('enrollments').doc(eid()).get(); enr = e.exists ? e.data() : null; }
+  cur = (enr && lessons.find(l => l.id === enr.lastLesson)) || lessons.find(l => canWatch(l)) || lessons[0] || null;
+  draw();
+});
+
+function draw() {
+  const watch = cur && canWatch(cur);
+  const idx = lessons.findIndex(l => l === cur), nxt = lessons[idx + 1];
+  const full = total() > 0 && doneCount() >= total();
+  let main = '';
+  if (watch) {
+    const done = (enr?.completed || []).includes(cur.id);
+    main = `<div class="player"><iframe src="https://www.youtube-nocookie.com/embed/${esc(cur.youtubeId)}?rel=0&modestbranding=1" title="${esc(cur.title)}" allow="accelerometer; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
+    <div class="card info"><h2>${esc(cur.title)}</h2><p class="muted sm-t">${esc(course.title)}</p>
+    <div class="actions">
+      ${enr ? `<button class="btn ${done ? 'ghost' : 'green'}" onclick="toggleDone()">${done ? '✓ Completed (undo)' : 'Mark as complete'}</button>` : ''}
+      ${nxt && canWatch(nxt) ? '<button class="btn" onclick="go(' + (idx + 1) + ')">Next lesson</button>' : ''}
+      ${cur.notesUrl ? `<a class="btn ghost" href="${esc(cur.notesUrl)}" target="_blank" rel="noopener" download>Download notes</a>` : ''}
+      ${enr && full ? '<button class="btn" onclick="getCert()">Get certificate</button>' : ''}
+    </div></div>`;
+  } else {
+    main = `<div class="card"><div class="thumb">${course.thumbnail ? `<img src="${esc(course.thumbnail)}" alt="">` : `<div class="ph">${esc(course.title[0])}</div>`}</div>
+    <div class="info"><span class="tag">${esc(course.category || 'Course')}</span><h1 style="font-size:1.7rem;margin:8px 0">${esc(course.title)}</h1>
+    <p class="muted" style="white-space:pre-line">${esc(course.description || '')}</p>
+    <p style="margin-top:12px"><b>${priceLabel(course)}</b> · ${total()} lessons</p>
+    <div class="actions">${enrollButton()}</div></div></div>`;
+  }
+  const side = secs.map(s => {
+    const ls = lessons.filter(l => l.sectionId === s.id);
+    return `<div class="sec-t">${esc(s.title)}</div>` + ls.map(lessonRow).join('');
+  }).join('') + lessons.filter(l => !secs.some(s => s.id === l.sectionId)).map(lessonRow).join('');
+  $('#app').innerHTML = `<div class="cgrid"><div>${main}${enr && watch ? progressBlock() : ''}</div>
+    <aside class="card side" aria-label="Lessons"><div class="info" style="padding:14px 16px 4px"><h3>Course content</h3></div>${side || '<p class="empty">Lessons coming soon.</p>'}</aside></div>`;
+}
+function progressBlock() { return `<div class="card info" style="margin-top:14px"><div class="bar-p"><i style="width:${pct()}%"></i></div><p class="sm-t muted" style="margin-top:6px">${doneCount()} of ${total()} lessons complete (${pct()}%)</p></div>`; }
+function lessonRow(l) {
+  const ok = canWatch(l), done = (enr?.completed || []).includes(l.id);
+  return `<button class="les ${cur === l ? 'on' : ''}" onclick="go(${lessons.indexOf(l)})" ${ok ? '' : 'aria-disabled="true"'}>
+    <span class="dot ${done ? 'done' : ''}">${done ? '✓' : ''}</span><span style="flex:1">${esc(l.title)}</span><span>${ok ? (l.preview && !(enr || isAdm()) ? '<span class="tag">Preview</span>' : '') : '🔒'}</span></button>`;
+}
+function enrollButton() {
+  if (enr && enr.status !== 'active') return '<span class="tag wait">Request sent – waiting for admin approval</span>';
+  const paid = course.price > 0;
+  return `${paid ? `<p class="sm-t muted" style="width:100%">${esc(PAYMENT_NOTE)}</p>` : ''}<button class="btn" id="enb" onclick="enroll()">${paid ? 'Request access · ' + priceLabel(course) : 'Enroll for free'}</button>`;
+}
+async function enroll() {
+  if (!user) return location.href = 'login.html?next=' + encodeURIComponent(location.pathname + location.search);
+  $('#enb').disabled = true;
+  const paid = course.price > 0;
+  const data = { uid: user.uid, courseId: cid, status: paid ? 'pending' : 'active', completed: [], enrolledAt: TS() };
+  try { await db.collection('enrollments').doc(eid()).set(data); enr = { ...data, enrolledAt: null }; toast(paid ? 'Request sent' : 'Enrolled!'); cur = lessons.find(l => canWatch(l)) || cur; draw(); }
+  catch (e) { toast(e.message, 'err'); $('#enb').disabled = false; }
+}
+function go(i) {
+  const l = lessons[i]; if (!l) return;
+  if (!canWatch(l)) { toast(user ? 'Enroll to unlock this lesson' : 'Log in and enroll to unlock this lesson', 'err'); return; }
+  cur = l; draw(); window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (enr && enr.status === 'active') { enr.lastLesson = l.id; db.collection('enrollments').doc(eid()).update({ lastLesson: l.id, updatedAt: TS() }).catch(() => {}); }
+}
+async function toggleDone() {
+  const F = firebase.firestore.FieldValue, done = (enr.completed || []).includes(cur.id), ref = db.collection('enrollments').doc(eid());
+  enr.completed = enr.completed || [];
+  if (done) enr.completed = enr.completed.filter(x => x !== cur.id); else enr.completed.push(cur.id);
+  const upd = { completed: done ? F.arrayRemove(cur.id) : F.arrayUnion(cur.id), lastLesson: cur.id, updatedAt: TS() };
+  if (doneCount() >= total() && total() > 0 && !enr.completedAt) { upd.completedAt = TS(); enr.completedAt = new Date(); toast('Course complete! Your certificate is ready.'); }
+  try { await ref.update(upd); } catch (e) { toast(e.message, 'err'); }
+  draw();
+}
+function getCert() { downloadCertificate(user.displayName || user.email.split('@')[0], course.title, fmtDate(enr.completedAt)); }
+
+</script>
+</body>
+</html>

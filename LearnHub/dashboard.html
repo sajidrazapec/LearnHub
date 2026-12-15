@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en" data-base="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My learning – LearnHub</title>
+<meta name="theme-color" content="#F26B1D">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="hdr"></div>
+<main id="app" class="wrap section">
+<h1 style="font-size:1.8rem" id="hi">My learning</h1>
+<div id="body"><div class="empty">Loading…</div></div>
+</main><script>document.write(FOOT)</script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/app.js"></script>
+<script>
+
+initPage({ active: 'dash', auth: 'user' }, async user => {
+  const name = user.displayName || (user.email || '').split('@')[0];
+  $('#hi').textContent = 'Hi ' + name + ', keep learning';
+  const enr = await list(db.collection('enrollments').where('uid', '==', user.uid));
+  if (!enr.length) { $('#body').innerHTML = '<div class="empty"><h3>No courses yet</h3><p>Pick a course to get started.</p><br><a class="btn" href="courses.html">Browse courses</a></div>'; return; }
+  const items = await Promise.all(enr.map(async e => {
+    const cs = await db.collection('courses').doc(e.courseId).get(); if (!cs.exists) return null;
+    const ls = await list(db.collection('lessons').where('courseId', '==', e.courseId));
+    const done = (e.completed || []).filter(id => ls.some(l => l.id === id)).length;
+    return { e, c: { id: cs.id, ...cs.data() }, total: ls.length, done, pct: ls.length ? Math.round(done / ls.length * 100) : 0 };
+  }));
+  const ok = items.filter(Boolean);
+  const group = (t, arr, fn) => arr.length ? `<div class="section" style="padding-bottom:0"><h2 style="margin-bottom:14px">${t}</h2><div class="grid">${arr.map(fn).join('')}</div></div>` : '';
+  const active = ok.filter(i => i.e.status === 'active' && i.pct < 100), finished = ok.filter(i => i.e.status === 'active' && i.pct >= 100 && i.total > 0), pending = ok.filter(i => i.e.status !== 'active');
+  window._fin = finished;
+  $('#body').innerHTML = group('In progress', active, i => courseCard(i.c, i.pct)) +
+    group('Completed', finished, (i) => `<div>${courseCard(i.c, 100)}<button class="btn sm block" style="margin-top:8px" onclick="cert('${i.c.id}')">Download certificate</button></div>`) +
+    group('Waiting for approval', pending, i => `<div>${courseCard(i.c)}<p class="sm-t muted" style="margin-top:6px"><span class="tag wait">Pending</span> Your access will open once the admin approves it.</p></div>`);
+});
+function cert(id) {
+  const i = window._fin.find(x => x.c.id === id); const u = auth.currentUser;
+  downloadCertificate(u.displayName || u.email.split('@')[0], i.c.title, fmtDate(i.e.completedAt));
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en" data-base="../">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Videos – LearnHub Admin</title>
+<meta name="theme-color" content="#F26B1D">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="hdr"></div>
+<main id="app" class="wrap section"><div id="anav"></div><div class="toolbar"><h1 style="font-size:1.6rem;flex:1">Videos</h1></div>
+<div class="toolbar"><select id="cs" aria-label="Course"></select><button class="btn" onclick="edit()">+ Add video</button><button class="btn ghost" onclick="bulk()">Bulk add</button></div>
+<div id="box"></div></main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
+<script src="../js/firebase-config.js"></script>
+<script src="../js/app.js"></script>
+<script>
+adminNav('lessons');
+
+let secs = [], ls = [], courseId = '';
+const storage = () => firebase.storage();
+initPage({ active: 'admin', auth: 'admin' }, async () => {
+  const cs = await list(db.collection('courses'));
+  if (!cs.length) return $('#box').innerHTML = '<div class="card empty">Create a course first.</div>';
+  $('#cs').innerHTML = cs.map(c => `<option value="${c.id}">${esc(c.title)}</option>`).join('');
+  const saved = localStorage.getItem('lh_course'); courseId = cs.some(c => c.id === saved) ? saved : cs[0].id;
+  $('#cs').value = courseId; $('#cs').onchange = () => { courseId = $('#cs').value; localStorage.setItem('lh_course', courseId); load(); };
+  load();
+});
+async function load() {
+  [secs, ls] = await Promise.all([list(db.collection('sections').where('courseId', '==', courseId)), list(db.collection('lessons').where('courseId', '==', courseId))]);
+  secs.sort(byOrder);
+  if (!secs.length) return $('#box').innerHTML = '<div class="card empty">Add a section for this course first (Sections tab).</div>';
+  $('#box').innerHTML = secs.map(s => {
+    const items = ls.filter(l => l.sectionId === s.id).sort(byOrder);
+    return `<div class="card" style="margin-bottom:14px"><div class="sec-t">${esc(s.title)}</div>` + (items.length ? items.map((l, i) => `<div class="item"><div class="grow"><div>${esc(l.title)}</div><span class="muted sm-t">${esc(l.youtubeId)}${l.notesUrl ? ' · notes' : ''}${l.preview ? ' · free preview' : ''}</span></div>
+      <button class="btn ghost sm" ${i ? '' : 'disabled'} onclick="mv('${s.id}',${i},-1)" aria-label="Move up">↑</button><button class="btn ghost sm" ${i < items.length - 1 ? '' : 'disabled'} onclick="mv('${s.id}',${i},1)" aria-label="Move down">↓</button>
+      <button class="btn ghost sm" onclick="edit('${l.id}')">Edit</button><button class="btn red sm" onclick="del('${l.id}')">Delete</button></div>`).join('') : '<div class="empty" style="padding:16px">No videos in this section.</div>') + '</div>';
+  }).join('');
+}
+const secOpts = sel => secs.map(s => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${esc(s.title)}</option>`).join('');
+const nextOrder = sid => { const o = ls.filter(l => l.sectionId === sid).map(l => l.order || 0); return o.length ? Math.max(...o) + 1 : 1; };
+function edit(id) {
+  if (!secs.length) return toast('Add a section first', 'err');
+  const l = ls.find(x => x.id === id) || {};
+  modal(`<h2>${id ? 'Edit video' : 'Add video'}</h2><form onsubmit="save(event,'${id || ''}')">
+  <label>Section</label><select id="s">${secOpts(l.sectionId)}</select>
+  <label>Lesson title</label><input id="t" required value="${esc(l.title)}">
+  <label>YouTube link</label><input id="y" required placeholder="https://youtu.be/…" value="${l.youtubeId ? 'https://youtu.be/' + esc(l.youtubeId) : ''}">
+  <label>PDF notes – upload file (optional)</label><input id="f" type="file" accept="application/pdf">
+  <label>…or paste a notes link (Drive, etc.)</label><input id="n" type="url" value="${esc(l.notesUrl)}">
+  <label class="chk"><input type="checkbox" id="pv" ${l.preview ? 'checked' : ''}> Free preview (anyone can watch)</label>
+  <div class="err" id="er"></div><div class="row"><button type="button" class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn" id="sv">Save video</button></div></form>`);
+}
+async function save(e, id) {
+  e.preventDefault(); const yt = ytId($('#y').value); if (!yt) return $('#er').textContent = 'That does not look like a YouTube link.';
+  $('#sv').disabled = true; $('#sv').textContent = 'Saving…';
+  try {
+    let notesUrl = $('#n').value.trim(); const f = $('#f').files[0];
+    if (f) { const r = storage().ref('notes/' + courseId + '/' + Date.now() + '-' + f.name.replace(/[^\w.-]+/g, '_')); await r.put(f); notesUrl = await r.getDownloadURL(); }
+    const sid = $('#s').value, old = ls.find(x => x.id === id);
+    const data = { courseId, sectionId: sid, title: $('#t').value.trim(), youtubeId: yt, notesUrl, preview: $('#pv').checked };
+    if (id) { if (old.sectionId !== sid) data.order = nextOrder(sid); await db.collection('lessons').doc(id).update(data); }
+    else await db.collection('lessons').add({ ...data, order: nextOrder(sid), createdAt: TS() });
+    closeModal(); toast('Saved'); load();
+  } catch (x) { $('#er').textContent = x.message; $('#sv').disabled = false; $('#sv').textContent = 'Save video'; }
+}
+function bulk() {
+  if (!secs.length) return toast('Add a section first', 'err');
+  modal(`<h2>Bulk add videos</h2><p class="muted sm-t">One video per line, in playlist order. Use <b>Title | YouTube link</b>.</p><form onsubmit="bulkSave(event)">
+  <label>Section</label><select id="s">${secOpts()}</select><label>Videos</label><textarea id="b" required style="min-height:170px" placeholder="Intro | https://youtu.be/abc12345678"></textarea>
+  <div class="err" id="er"></div><div class="row"><button type="button" class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn">Add all</button></div></form>`);
+}
+async function bulkSave(e) {
+  e.preventDefault(); const sid = $('#s').value; let o = nextOrder(sid), n = 0; const bt = db.batch();
+  for (const line of $('#b').value.split('\n')) {
+    const [t, u] = line.split('|').map(x => (x || '').trim()); const yt = ytId(u); if (!t || !yt) continue;
+    bt.set(db.collection('lessons').doc(), { courseId, sectionId: sid, title: t, youtubeId: yt, notesUrl: '', preview: false, order: o++, createdAt: TS() }); n++;
+  }
+  if (!n) return $('#er').textContent = 'No valid lines found. Format: Title | YouTube link';
+  await bt.commit(); closeModal(); toast(n + ' videos added'); load();
+}
+async function mv(sid, i, d) {
+  const items = ls.filter(l => l.sectionId === sid).sort(byOrder), a = items[i], b = items[i + d]; if (!b) return;
+  items[i] = b; items[i + d] = a; const bt = db.batch(); items.forEach((l, k) => bt.update(db.collection('lessons').doc(l.id), { order: k + 1 })); await bt.commit(); load();
+}
+async function del(id) { if (!confirm('Delete this video?')) return; await db.collection('lessons').doc(id).delete(); load(); }
+
+</script>
+</body>
+</html>
